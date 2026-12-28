@@ -1,0 +1,344 @@
+# Deploying The Lifer to a Fly.io Sprite (Sprites 2)
+
+Run everything below from your own machine, where `flyctl` is logged in.
+
+**Read this first — it changes the shape of the deploy:**
+
+A Sprite is **not** a Fly App. There is no `fly.toml`, no `fly deploy`, no
+`fly volumes create`, no `fly secrets set`. A Sprite is one persistent VM that
+you create from a container image and then configure with imperative
+`fly sprites …` subcommands. `/root/deploy/sprite.json` is a written record of
+the intended configuration, not a file any command consumes.
+
+Three consequences:
+
+- **Disk.** You do not attach a volume. Every Sprite has one root disk, and
+  the default kind is *durable*: "Everything you write is kept across warm
+  stops, cold stops, idle sleep and moves between hosts." So `/data` persists
+  as long as you **do not** pass `--ephemeral-disk`. Default size 100 GB.
+- **Secrets.** There is no per-Sprite secret store. The Sprites 2 OpenAPI
+  schema has no env/secrets endpoint on the Sprite object. Environment goes in
+  per-service `--env` flags, or is set inline by the command an automation
+  runs. The Pinecone **API key never goes on the Sprite at all** — it lives in
+  the connector gateway, which is the whole point of `lifer/connector.py`.
+- **Code.** Code reaches the Sprite in the image (`--image`), fixed at
+  creation. To ship new code you build a new tag and create a new Sprite — or
+  push files in with `fly sprites file push` (see step 8).
+
+Set these once, in your shell:
+
+```sh
+export ORG=my-org          # your Fly org slug
+export SPRITE=lifer
+export IMAGE=ghcr.io/OWNER/lifer:1   # explicit tag; ':latest' is REFUSED
+```
+
+---
+
+## 0. Prerequisites
+
+```sh
+fly version                # must be v0.5.34 or later for `fly sprites`
+fly auth whoami
+```
+
+`fly sprites` is the right CLI for a Sprites 2 org. The separate `sprite` CLI
+does **not** work against Sprites 2 orgs.
+
+---
+
+## 1. Build and push the image
+
+The Dockerfile is in `/root/deploy`, but the build context is the app repo,
+so pass both:
+
+```sh
+docker buildx build \
+  --platform linux/amd64 \
+  -f /root/deploy/Dockerfile \
+  -t "$IMAGE" \
+  --push \
+  /root/work
+```
+
+`linux/amd64` is required. The tag must be explicit — a missing tag or
+`latest` is refused at Sprite creation.
+
+> UNVERIFIED: whether `registry.fly.io` can be used as the registry for a
+> Sprite image without an associated Fly App. Use a registry you already have
+> (GHCR, Docker Hub, ECR). If the repo is private, add
+> `--image-auth-from-docker` to the `create` in step 2, or
+> `--image-auth "$(printf '%s' 'USER:TOKEN' | base64)"`. Those credentials are
+> used only to pull at creation and are not stored.
+
+---
+
+## 2. Create the Sprite
+
+```sh
+fly sprites create -o "$ORG" "$SPRITE" \
+  --image "$IMAGE" \
+  --skip-console
+```
+
+Do **not** pass `--ephemeral-disk` — an ephemeral disk is rebuilt from the
+image at every cold start and would throw away `lifer.sqlite`.
+
+Optional, to cap the root disk (default durable size is 100 GB, max 1024):
+
+```sh
+fly sprites create -o "$ORG" "$SPRITE" --image "$IMAGE" --max-disk-gb 50 --skip-console
+```
+
+Check it:
+
+```sh
+fly sprites info -o "$ORG" "$SPRITE"
+```
+
+---
+
+## 3. Make sure /data exists
+
+The image creates `/data`, and `run_on_sprite.sh` does `mkdir -p /data` anyway.
+Confirm it:
+
+```sh
+fly sprites exec -o "$ORG" -s "$SPRITE" -- sh -lc 'mkdir -p /data && ls -la /data && df -h /data'
+```
+
+Note: `exec` times out after 30 s by default; pass `--timeout` for anything
+longer.
+
+---
+
+## 4. Attach the Pinecone connector
+
+The connector holds the Pinecone API key in the gateway; the Sprite never sees
+it. Find out what is available to this Sprite:
+
+```sh
+fly sprites connectors list -o "$ORG" -s "$SPRITE"
+fly sprites connectors find pinecone -o "$ORG" -s "$SPRITE" --json
+```
+
+Read two fields out of that JSON: `connector.gateway_base_url` and
+`connector.usage_snippet`. **The usage snippet is the authority on the request
+path** — see the warning in step 5.
+
+If nothing comes back, the connector has not been provisioned or the Sprite is
+not granted access. Connectors are deny-by-default: "a connector with no policy
+refuses every Sprite." Provisioning is an **admin action in the Fly.io
+dashboard**, not a flyctl command:
+
+1. Open the org's Sprites → Connectors page in the Fly.io dashboard.
+2. Add the Pinecone connector and paste the Pinecone API key.
+3. In the **Access Configuration** card, grant this Sprite: either
+   "Allow all sprites", or a **Name Prefix** of `lifer`, or a **Sprite Label**
+   you also put on the Sprite (`fly sprites labels …`).
+4. Re-run `fly sprites connectors find pinecone …` to confirm.
+
+> UNVERIFIED: there is no documented `fly sprites connectors create` /
+> `provision` subcommand — `fly sprites connectors` is documented only as
+> "Find third-party API connectors a sprite can use". The documented
+> programmatic alternative to the dashboard is a REST call,
+> `POST https://api.sprites.dev/v1/oauth/connections/api_key` with a Bearer
+> token and a body of `{"provider": …, "api_key": …, "access_policy": …}` —
+> but that endpoint is described on the Sprites **1** connectors page, so
+> confirm it applies to your Sprites 2 org before relying on it. Prefer the
+> dashboard.
+
+Verify the gateway from inside the Sprite:
+
+```sh
+fly sprites exec -o "$ORG" -s "$SPRITE" -- sh -lc 'curl -sS http://sprite.internal/v1/gateway/list'
+```
+
+---
+
+## 5. Register the HTTP service on port 8080
+
+```sh
+fly sprites services register -o "$ORG" -s "$SPRITE" http \
+  --port 8080 \
+  --protocol http \
+  --restart always \
+  --cwd /opt/lifer \
+  --env LIFER_DB=/data/lifer.sqlite \
+  --env PYTHONPATH=/opt/lifer \
+  --env PORT=8080 \
+  --env PINECONE_CONNECTION=YOUR-CONNECTION-ID \
+  --env PINECONE_NAMESPACE=lifer \
+  -- python3 -m web.app
+```
+
+The service name `http` matters: the `http` service is the one that gets the
+Sprite's short URL. The app already binds `0.0.0.0:8080`, which is required.
+
+> **About the connector.** The documented gateway path is
+> `http://sprite.internal/v1/gateway/<provider>/<connection_id>/<path>`, and
+> `lifer/connector.py` now builds exactly that from `PINECONE_CONNECTION`.
+> Until that variable is set, `connector.available()` is false and every
+> Pinecone call is a no-op, so the agent runs fine without it.
+>
+> Two provider slugs are used, because Pinecone has two surfaces: embeddings
+> from the control plane and vectors from the index host. They default to
+> `pinecone` and `pinecone-data` and are overridden with
+> `PINECONE_PROVIDER` and `PINECONE_DATA_PROVIDER` if the gateway names them
+> differently. Before trusting any of it, ask the gateway what it offers,
+> from a console on the Sprite:
+>
+> ```sh
+> fly sprites console -o "$ORG" "$SPRITE"
+> cd /opt/lifer && PINECONE_CONNECTION=YOUR-CONNECTION-ID python3 -m lifer.connector
+> ```
+>
+> That prints the gateway's own list of what this Sprite may reach, then
+> stores and recalls one test vector. Set the env on the service and the
+> automation only once that round trip succeeds.
+
+Check and view logs:
+
+```sh
+fly sprites services list -o "$ORG" -s "$SPRITE"
+fly sprites logs -o "$ORG" -s "$SPRITE"
+```
+
+> UNVERIFIED: argument order. The quickstart shows
+> `fly sprites services register -o my-org -s dev http --port 8080 -- <cmd>`
+> (Sprite via `-s`), while the services concept page writes it as
+> `fly sprites services register -o ORG SPRITE NAME …` (Sprite positional).
+> If the form above is rejected, try
+> `fly sprites services register -o "$ORG" "$SPRITE" http --port 8080 …`.
+> `fly sprites services register --help` settles it.
+
+---
+
+## 6. Get the public URL
+
+URLs are private by default (org admins only). To publish the case file:
+
+```sh
+fly sprites config update -o "$ORG" "$SPRITE" --url-auth public
+fly sprites url -o "$ORG" "$SPRITE"
+fly sprites info -o "$ORG" "$SPRITE"
+```
+
+The URL is of the form `https://lifer-ORGCODE.sprites.app/`, with a long form
+`https://http--lifer--default--$ORG.sprites.app/`. Only HTTP services can be
+public, and the service must exist before you make it public — so run step 5
+before this one.
+
+The platform does not authenticate callers on a public URL; the app serves a
+read-only page, which is what you want here.
+
+> UNVERIFIED: `--public-service NAME` / `--private-service NAME` are documented
+> as the per-service switches, but the exact command they hang off is not
+> shown. `--url-auth public` on `config update` is the form the quickstart
+> gives, so use that.
+
+---
+
+## 7. Schedule the daily run
+
+Automations are the Sprite cron. The schedule is a five-field expression
+(minute, hour, day-of-month, month, day-of-week) and runs at most once a
+minute. The timezone is an IANA name and **cannot be changed later** — delete
+and recreate to change it.
+
+Automations have no `env` field (the `AutomationAction` schema is
+`type`/`argv`/`after`/`timeout`), so the command sets its own environment:
+
+```sh
+fly sprites automations create -o "$ORG" "$SPRITE" daily \
+  --cron '17 3 * * *' \
+  --timezone UTC \
+  --exec \
+  --after sleep_if_woken \
+  --timeout 30m \
+  -- /bin/sh -lc 'LIFER_GENOMES_PER_DAY=12 LIFER_CONTROL_DB=/data/control.sqlite PINECONE_CONNECTION=YOUR-CONNECTION-ID /opt/lifer/run_on_sprite.sh >>/data/daily.log 2>&1'
+```
+
+`--after sleep_if_woken` lets the Sprite go back to sleep if the automation is
+what woke it, which is what you want for a once-a-day batch. `--timeout`
+defaults to 300 s; the daily job reads a dozen genomes over the network, so
+raise it.
+
+Manage it:
+
+```sh
+fly sprites automations list -o "$ORG" "$SPRITE"
+fly sprites automations get -o "$ORG" "$SPRITE" daily
+fly sprites automations run -o "$ORG" "$SPRITE" daily     # run now, don't wait a day
+fly sprites automations pause -o "$ORG" "$SPRITE" daily
+fly sprites automations delete -o "$ORG" "$SPRITE" daily --yes
+```
+
+Run it once by hand before trusting the schedule:
+
+```sh
+fly sprites automations run -o "$ORG" "$SPRITE" daily
+fly sprites exec -o "$ORG" -s "$SPRITE" --timeout 60s -- sh -lc 'tail -40 /data/daily.log'
+```
+
+> UNVERIFIED: that `--exec` is a bare boolean flag taking the command after
+> `--`. The docs show `--wake` as a bare flag for the wake action, and show
+> `--exec` with `--after` / `--timeout` and a trailing command, but do not
+> print that example's full line. Run
+> `fly sprites automations create --help` and check before pasting.
+> If `--timeout 30m` is rejected, try seconds (`--timeout 1800`).
+
+---
+
+## 8. Shipping a code change later
+
+The image is fixed at creation, so the clean path is: build a new tag, create
+a replacement Sprite, and copy `/data/lifer.sqlite` across. For a hackathon,
+the fast path is to push files straight in and restart the service:
+
+```sh
+fly sprites file push -o "$ORG" -s "$SPRITE" ./lifer/daily.py /opt/lifer/lifer/daily.py
+fly sprites services restart -o "$ORG" -s "$SPRITE" http
+```
+
+> UNVERIFIED: the exact argument order of `fly sprites file push` (local then
+> remote, and whether it takes `-s`). The quickstart names the command but does
+> not show a full invocation. `fly sprites file --help` settles it. The
+> documented always-works fallback is a shell: `fly sprites console -o "$ORG"
+> -s "$SPRITE"`, or `scp` over SSH to
+> `"$SPRITE"--default--"$ORG"@sprites.dev`.
+
+---
+
+## 9. Outbound network
+
+Nothing to do. With no rules — the default — a Sprite reaches the whole public
+internet, which covers InterPro, UniProt, AlphaFold, ENA and Europe PMC.
+
+Only if you later add an egress policy: once **any** rule exists, everything
+not allowed is denied, so you would need to allow those five hosts explicitly.
+
+```sh
+fly sprites network-policy -o "$ORG" --help    # inspect before changing anything
+```
+
+> UNVERIFIED: the flyctl spelling of the network-policy subcommands. The docs
+> show them over SSH (`ssh my-org@sprites.dev sprite network-policy get dev`,
+> and `set` with `--input-json`) and note an HTTP API at
+> `/sprites/<name>/policy/network`. `fly sprites network-policy` is listed as a
+> subcommand but its flags are not documented.
+
+---
+
+## Teardown
+
+```sh
+fly sprites destroy -o "$ORG" "$SPRITE"
+```
+
+Permanent, and it takes the SQLite file with it. Snapshot first if the journal
+matters:
+
+```sh
+fly sprites checkpoint -o "$ORG" "$SPRITE"   # UNVERIFIED: exact subcommand/flags
+```
