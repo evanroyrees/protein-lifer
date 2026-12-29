@@ -39,7 +39,7 @@ CSS = """
 /* On a narrow screen these scroll sideways. Say so, or a reader takes the
    cut-off edge for the whole table. */
 .swipe{display:none}
-@media(max-width:38rem){.swipe{display:block;font-size:.74rem;
+@media(max-width:35.5rem){.swipe{display:block;font-size:.74rem;
  color:var(--fig-mute);margin:.3rem 0 0}}
 .legend{display:flex;flex-wrap:wrap;gap:1rem;margin:.7rem 0 0;font-size:.74rem;
  color:var(--muted);align-items:center}
@@ -108,13 +108,16 @@ def neighbourhood(records, carries, anchor_label, hit_label, rows=8, width=760):
 
     for i, rec in enumerate(chosen):
         y = top + i * row_h
-        name = rec.get("organism") or rec["genome"]
-        parts = name.split()
-        if len(parts) > 1 and parts[0][:1].isalpha():
-            name = f"{parts[0][0]}. {' '.join(parts[1:])}"
-        if len(name) > 16:
-            name = name[:15] + "\u2026"
-        out.append(f'<text class="name" x="0" y="{y + gene_h - 4}">{_esc(name)}</text>')
+        full = rec.get("organism") or rec["genome"]
+        # Label by genus, not by an abbreviated species name. The caption
+        # claims one genome per genus, and "S. iranensis" beside
+        # "S. norvegicum" reads as one genus when it is two, which is the
+        # doubt this figure exists to settle.
+        label = full.split()[0] if full.split() else full
+        if len(label) > 16:
+            label = label[:15] + "\u2026"
+        out.append(f'<text class="name" x="0" y="{y + gene_h - 4}">{_esc(label)}'
+                   f'<title>{_esc(full)}</title></text>')
         by_distance = {}
         for n in rec["neighbours"]:
             by_distance.setdefault(n.get("distance"), []).append(n)
