@@ -60,6 +60,7 @@ def neighbours_of(embl_acc, protein_id, window=WINDOW, keep_file=None):
                 product = (cds[j]["product"] or "").strip()
                 found.append({
                     "distance": offset,
+                    "side": -1 if j < index else 1,
                     "product": product,
                     "informative": bool(product) and not VAGUE.match(product),
                     "protein_id": cds[j]["protein_id"],

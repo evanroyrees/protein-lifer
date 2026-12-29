@@ -35,7 +35,9 @@ table{border-collapse:collapse;width:100%;font-size:.86rem}
 th{text-align:left;font-weight:600;font-size:.68rem;letter-spacing:.1em;
  text-transform:uppercase;color:var(--muted);padding:.4rem 0;border-bottom:1px solid var(--rule)}
 td{padding:.42rem 0;border-bottom:1px solid rgba(216,207,189,.5);vertical-align:top}
-td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:.8rem}
+th.n{text-align:right}
+td.n,th.n{font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:.8rem}
+td.n{text-align:right}
 .term{font-weight:600}
 .pf{font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--muted)}
 .verdict{font-size:.76rem;color:var(--muted)}
@@ -149,13 +151,23 @@ def gene_maps(conn, by_domain, esc):
     svg = figures.neighbourhood(records, carries, "the domain", lead["name"])
     if not svg:
         return ""
+    # Say which it is rather than leave the reader to infer it from a picture
+    # in which nothing happens to be pointed.
+    any_strand = any(n.get("strand") for r in records for n in r["neighbours"])
+    strand_note = (
+        "Genes are pointed only where the record says which strand they are read "
+        "from; the rest are drawn blunt rather than guessed at."
+        if any_strand else
+        "Every gene is drawn blunt, because the agent did not record which strand "
+        "these genes are on when it read them. It records it now, so later "
+        "genomes will be pointed and these will stay blunt until they are read "
+        "again.")
     return f"""
 <h2>The evidence, as genes</h2>
 <p class=small>Each row is one genome, from a different genus, with the five genes
 either side of this domain in the order they appear on the chromosome. A flat line
-means nothing is annotated in that slot. Hovering a gene names it. Genes are only
-pointed where the record says which strand they are read from; the rest are drawn
-blunt rather than guessed at. The last two rows are genomes where
+means nothing is annotated in that slot. Hovering a gene names it. {strand_note}
+The last two rows are genomes where
 {esc(lead['name'])} is <em>not</em> next door, because a picture that showed only
 the agreeing cases would not be evidence of anything.</p>
 <div class=figwrap>{svg}</div>

@@ -174,3 +174,35 @@ class FailureIsNotAbsence(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnknownStrandIsNotDrawnAsAnArrow(unittest.TestCase):
+    """The caption promises genes are pointed only where the strand is known.
+
+    Nothing in the figure may imply a direction the record does not hold, so
+    an unknown strand has to come out as a plain box with no nose.
+    """
+
+    def test_blunt_without_strand(self):
+        from web import figures
+        box = figures._arrow(0, 0, 40, 14, None, "#000", "none", "g")
+        self.assertIn("<rect", box)
+        self.assertNotIn("<path", box)
+
+    def test_pointed_with_strand(self):
+        from web import figures
+        fwd = figures._arrow(0, 0, 40, 14, 1, "#000", "none", "g")
+        rev = figures._arrow(0, 0, 40, 14, -1, "#000", "none", "g")
+        self.assertIn("<path", fwd)
+        self.assertIn("<path", rev)
+        self.assertNotEqual(fwd, rev)
+
+    def test_map_of_strandless_records_has_no_arrow_paths(self):
+        from web import figures
+        recs = [{"genome": "X1", "organism": "Fakeus one",
+                 "neighbours": [{"distance": d, "side": s, "product": "p",
+                                 "protein_id": f"A{d}{s}"}
+                                for d in range(1, 6) for s in (-1, 1)]}]
+        svg = figures.neighbourhood(recs, lambda a: False, "DUF", "Hit", rows=1)
+        self.assertNotIn("<path", svg)
+        self.assertEqual(svg.count("<rect"), 11)

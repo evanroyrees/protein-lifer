@@ -46,11 +46,21 @@ def _esc(text):
     return html.escape(str(text or ""), quote=True)
 
 
-def _arrow(x, y, w, h, flip, fill, stroke, title):
-    """One gene, drawn pointing the way it is read. 4px rounded nose."""
+def _arrow(x, y, w, h, strand, fill, stroke, title):
+    """One gene.
+
+    Pointed only when `strand` says which way it is read. An unknown strand
+    is drawn as a plain rounded box, because a nose on it would tell the
+    reader something the record does not contain.
+    """
     tip = min(13, w * 0.4)
     r = 3
-    if flip:
+    if strand is None:
+        d = (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" '
+             f'fill="{fill}" stroke="{stroke}" stroke-width="2">'
+             f'<title>{_esc(title)}</title></rect>')
+        return d
+    if strand == -1:
         d = (f"M{x+w-r},{y} L{x+tip},{y} L{x},{y+h/2} L{x+tip},{y+h} "
              f"L{x+w-r},{y+h} Q{x+w},{y+h} {x+w},{y+h-r} "
              f"L{x+w},{y+r} Q{x+w},{y} {x+w-r},{y} Z")
@@ -99,18 +109,27 @@ def neighbourhood(records, carries, anchor_label, hit_label, rows=8, width=760):
         by_distance = {}
         for n in rec["neighbours"]:
             by_distance.setdefault(n.get("distance"), []).append(n)
-        slots = []
-        for d in (5, 4, 3, 2, 1):
+        def at(d, side):
             got = by_distance.get(d, [])
-            slots.append(got[0] if got else None)
+            # Newer records say which side of the anchor each gene sat on.
+            # Older ones do not, so fall back to the order they were stored
+            # in, which is left first.
+            sided = [n for n in got if n.get("side") == side]
+            if sided:
+                return sided[0]
+            if any(n.get("side") for n in got):
+                return None
+            i = 0 if side == -1 else 1
+            return got[i] if len(got) > i else None
+
+        slots = [at(d, -1) for d in (5, 4, 3, 2, 1)]
         slots.append("ANCHOR")
-        for d in (1, 2, 3, 4, 5):
-            got = by_distance.get(d, [])
-            slots.append(got[1] if len(got) > 1 else None)
+        slots += [at(d, 1) for d in (1, 2, 3, 4, 5)]
         for j, item in enumerate(slots):
             x = pad_l + j * (gene_w + gap)
             if item == "ANCHOR":
-                out.append(_arrow(x, y, gene_w, gene_h, False, ANCHOR, "none",
+                out.append(_arrow(x, y, gene_w, gene_h, rec.get("anchor_strand"),
+                                  ANCHOR, "none",
                                   f"{anchor_label} in {rec.get('organism') or rec['genome']}"))
                 continue
             if item is None:
@@ -121,8 +140,7 @@ def neighbourhood(records, carries, anchor_label, hit_label, rows=8, width=760):
             # Point the gene only where the record says which way it reads.
             # Guessing from its position would put a claim in the picture
             # that is nowhere in the data.
-            flip = item.get("strand") == -1
-            out.append(_arrow(x, y, gene_w, gene_h, flip,
+            out.append(_arrow(x, y, gene_w, gene_h, item.get("strand"),
                               HIT if hit else "none",
                               "none" if hit else "var(--fig-other)",
                               item.get("product") or "unnamed gene"))

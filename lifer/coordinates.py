@@ -103,7 +103,7 @@ def neighbours_of(contig, uniprot_acc, window=5, background_size=200):
     if index is None:
         return None
 
-    def shaped(gene, distance=None):
+    def shaped(gene, distance=None, side=None):
         product = (gene["product"] or "").strip()
         item = {"product": product,
                 "informative": bool(product) and not VAGUE.match(product),
@@ -111,13 +111,15 @@ def neighbours_of(contig, uniprot_acc, window=5, background_size=200):
                 "strand": gene.get("strand")}
         if distance is not None:
             item["distance"] = distance
+        if side is not None:
+            item["side"] = side
         return item
 
     found = []
     for offset in range(1, window + 1):
         for j in (index - offset, index + offset):
             if 0 <= j < len(genes):
-                found.append(shaped(genes[j], offset))
+                found.append(shaped(genes[j], offset, -1 if j < index else 1))
 
     import random
     rng = random.Random(f"{contig}:{uniprot_acc}")
@@ -125,4 +127,5 @@ def neighbours_of(contig, uniprot_acc, window=5, background_size=200):
     background = [shaped(g) for g in rng.sample(pool, min(background_size, len(pool)))]
 
     return {"genome": contig, "anchor": uniprot_acc, "total_cds": len(genes),
+            "anchor_strand": genes[index].get("strand"),
             "neighbours": found, "background": background, "source": "uniprot-coordinates"}
