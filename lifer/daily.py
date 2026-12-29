@@ -137,6 +137,15 @@ def read_one(row):
         return None
 
 
+def _p(value):
+    """A p value written the same way here as in the tables on the page."""
+    if value is None:
+        return "unknown"
+    if value == 0:
+        return "< 1e-300"
+    return f"= {value:.1e}"
+
+
 def judge(table, genomes, facts, by_domain=None):
     """The claim is computed, never narrated into being.
 
@@ -170,7 +179,7 @@ def judge(table, genomes, facts, by_domain=None):
             f"often than chance allows: in {best['genomes_near']} of {best['genomes_total']} "
             f"genomes, across {best['clades_near']} genera, at {best['ratio']} times the rate "
             f"in a background sample drawn from those same genomes "
-            f"(p = {best['p_value']:.1e}). If an AraC-type regulator sits beside what "
+            f"(p {_p(best['p_value'])}). If an AraC-type regulator sits beside what "
             f"it controls, the switch is waiting for a small molecule that this chemistry "
             f"handles.",
             round(confidence, 2),

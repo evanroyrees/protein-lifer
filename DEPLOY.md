@@ -47,29 +47,49 @@ does **not** work against Sprites 2 orgs.
 
 ---
 
-## 1. Build and push the image
+## 1. The image, or no image at all
 
-The Dockerfile is in `/root/deploy`, but the build context is the app repo,
-so pass both:
+There are two routes. The short one needs no container registry.
+
+### The short route, which is the one used
+
+The agent is pure Python standard library. A Sprite created with no
+`--image` runs a base Ubuntu, which already has `python3`, so the whole
+application is four directories copied onto the Sprite:
 
 ```sh
-docker buildx build \
-  --platform linux/amd64 \
-  -f /root/deploy/Dockerfile \
-  -t "$IMAGE" \
-  --push \
-  /root/work
+fly sprites file push -o "$ORG" -s "$SPRITE" -p lifer/      /opt/lifer/lifer/
+fly sprites file push -o "$ORG" -s "$SPRITE" -p web/        /opt/lifer/web/
+fly sprites file push -o "$ORG" -s "$SPRITE" -p run_on_sprite.sh /opt/lifer/run_on_sprite.sh
 ```
 
-`linux/amd64` is required. The tag must be explicit — a missing tag or
-`latest` is refused at Sprite creation.
+Check the Sprite's Python once, from `fly sprites console`: the code needs
+3.11 or later. Nothing else is installed and nothing is compiled.
 
-> UNVERIFIED: whether `registry.fly.io` can be used as the registry for a
-> Sprite image without an associated Fly App. Use a registry you already have
-> (GHCR, Docker Hub, ECR). If the repo is private, add
-> `--image-auth-from-docker` to the `create` in step 2, or
-> `--image-auth "$(printf '%s' 'USER:TOKEN' | base64)"`. Those credentials are
-> used only to pull at creation and are not stored.
+This was chosen over the image because the image buys almost nothing here
+and costs a registry login. The Dockerfile stays in the repository, so the
+other route is always available and the build is reproducible either way.
+
+### The image route
+
+```sh
+docker buildx build --platform linux/amd64 -t "$IMAGE" --push .
+```
+
+The build context is the repository root and the Dockerfile is at its top
+level. `linux/amd64` is required. The tag must be explicit: a missing tag,
+or `latest`, is refused at Sprite creation.
+
+On a Mac where Docker Desktop's credential helper is configured, this build
+can sit for minutes with no output while `docker-credential-desktop` waits
+on a keychain prompt behind another window. If the build makes no progress,
+that is the first thing to check.
+
+> UNVERIFIED: whether `registry.fly.io` works as the registry for a Sprite
+> image with no associated Fly App. Use a registry you already have. For a
+> private one, add `--image-auth-from-docker` to the `create` in step 2, or
+> `--image-auth "$(printf '%s' 'USER:TOKEN' | base64)"`. Those credentials
+> are used only to pull at creation and are not stored.
 
 ---
 
@@ -223,15 +243,19 @@ it, push it onto the Sprite's durable disk before the first automation
 runs:
 
 ```sh
-fly sprites file push -o "$ORG" -s "$SPRITE" ./lifer.sqlite /data/lifer.sqlite
-fly sprites file push -o "$ORG" -s "$SPRITE" ./control.sqlite /data/control.sqlite
+fly sprites file push -o "$ORG" -s "$SPRITE" -p seed/lifer-seed.sqlite /data/lifer.sqlite
+fly sprites file push -o "$ORG" -s "$SPRITE" -p seed/control-seed.sqlite /data/control.sqlite
 ```
 
-> UNVERIFIED: the argument order of `fly sprites file push` (local path then
-> remote path) is assumed; check `fly sprites file push --help` first.
+Checked against `fly sprites file push --help` on flyctl 0.5.43: local path
+first, then the path on the Sprite, and `-p` creates missing parents.
 
-The database is not in the repository, because it is working data rather
-than code and it changes every day. Nothing breaks if you skip this: the
+`run_on_sprite.sh` is committed executable, but if a copy ever arrives
+without the bit set, run it as `bash /opt/lifer/run_on_sprite.sh`.
+
+The snapshots live in `seed/` in this repository, so the paths above are
+`seed/lifer-seed.sqlite` and `seed/control-seed.sqlite`. Add `-p` if the
+parent directory does not exist yet. Nothing breaks if you skip this: the
 agent will build the same picture again over its first few days, it will
 just say less on day one.
 
@@ -280,6 +304,7 @@ fly sprites automations create -o "$ORG" "$SPRITE" daily \
   --exec \
   --after sleep_if_woken \
   --timeout 30m \
+  --paused \
   -- /bin/sh -lc 'LIFER_GENOMES_PER_DAY=12 LIFER_CONTROL_DB=/data/control.sqlite PINECONE_CONNECTION=YOUR-CONNECTION-ID /opt/lifer/run_on_sprite.sh >>/data/daily.log 2>&1'
 ```
 
@@ -309,8 +334,16 @@ fly sprites exec -o "$ORG" -s "$SPRITE" --timeout 60s -- sh -lc 'tail -40 /data/
 > `--`. The docs show `--wake` as a bare flag for the wake action, and show
 > `--exec` with `--after` / `--timeout` and a trailing command, but do not
 > print that example's full line. Run
-> `fly sprites automations create --help` and check before pasting.
-> If `--timeout 30m` is rejected, try seconds (`--timeout 1800`).
+Checked against flyctl 0.5.43: `--exec` is a bare flag with the command
+after `--`, and `--timeout 30m` is a valid duration.
+
+`--paused` creates the automation without arming it, so the job can be run
+once by hand and watched before it is let loose:
+
+```sh
+fly sprites automations run    -o "$ORG" "$SPRITE" daily
+fly sprites automations resume -o "$ORG" "$SPRITE" daily
+```
 
 ---
 
