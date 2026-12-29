@@ -29,7 +29,7 @@ CSS = """
  --fig-ink:#17150f;--fig-mute:#6b6355;--fig-rule:#ddd4c2}
 @media(prefers-color-scheme:dark){:root{--fig-anchor:#e76624;--fig-hit:#338ced;
  --fig-other:#564e3b;--fig-ink:#e8e2d4;--fig-mute:#938a77;--fig-rule:#4a4335}}
-.fig{width:100%;min-width:34rem;height:auto;display:block;margin:.6rem 0 0}
+.fig{width:100%;min-width:30rem;height:auto;display:block;margin:.6rem 0 0}
 .fig text{font:11px/1.3 ui-monospace,Menlo,monospace;fill:var(--fig-mute)}
 .fig text.name{font:12px/1.3 "Iowan Old Style",Palatino,Georgia,serif;fill:var(--fig-ink)}
 .fig text.lab{font-weight:600;fill:var(--fig-ink)}
@@ -39,7 +39,7 @@ CSS = """
 /* On a narrow screen these scroll sideways. Say so, or a reader takes the
    cut-off edge for the whole table. */
 .swipe{display:none}
-@media(max-width:34rem){.swipe{display:block;font-size:.74rem;
+@media(max-width:38rem){.swipe{display:block;font-size:.74rem;
  color:var(--fig-mute);margin:.3rem 0 0}}
 .legend{display:flex;flex-wrap:wrap;gap:1rem;margin:.7rem 0 0;font-size:.74rem;
  color:var(--muted);align-items:center}
@@ -98,7 +98,7 @@ def neighbourhood(records, carries, anchor_label, hit_label, rows=8, width=760):
     if not chosen:
         return ""
 
-    pad_l, gene_w, gap, gene_h, row_h, top = 186, 44, 6, 17, 30, 26
+    pad_l, gene_w, gap, gene_h, row_h, top = 104, 44, 6, 17, 30, 26
     height = top + row_h * len(chosen) + 10
     out = [f'<svg class="fig" viewBox="0 0 {width} {height}" role="img" '
            f'aria-label="Gene maps around {_esc(anchor_label)} in '
@@ -109,8 +109,11 @@ def neighbourhood(records, carries, anchor_label, hit_label, rows=8, width=760):
     for i, rec in enumerate(chosen):
         y = top + i * row_h
         name = rec.get("organism") or rec["genome"]
-        if len(name) > 26:
-            name = name[:25] + "\u2026"
+        parts = name.split()
+        if len(parts) > 1 and parts[0][:1].isalpha():
+            name = f"{parts[0][0]}. {' '.join(parts[1:])}"
+        if len(name) > 16:
+            name = name[:15] + "\u2026"
         out.append(f'<text class="name" x="0" y="{y + gene_h - 4}">{_esc(name)}</text>')
         by_distance = {}
         for n in rec["neighbours"]:

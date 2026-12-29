@@ -234,7 +234,7 @@ once per genome, against a background sample drawn from the same genome. Domains
 than gene names, because the same protein fold reaches the agent under several names and
 counting words splits one piece of evidence into three weak ones.</p>
 {domain_table(by_domain, esc)}
-<div class=figwrap>{figures.enrichment((by_domain or {}).get("dicts") or [])}<p class=swipe>Scroll the chart sideways to see every row.</p></div>
+<div class=figwrap>{figures.enrichment((by_domain or {}).get("dicts") or [])}<p class=swipe>Scroll the chart sideways to see the numbers.</p></div>
 <p class=small>How much commoner each domain is beside this one than elsewhere in the
 same genomes. A hollow mark is a domain seen in fewer than three genera, which the
 agent does not count as evidence however large its ratio. They are drawn rather than
