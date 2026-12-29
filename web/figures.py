@@ -28,13 +28,19 @@ CSS = """
 :root{--fig-anchor:#f47230;--fig-hit:#257de0;--fig-other:#cfc6b2;
  --fig-ink:#17150f;--fig-mute:#6b6355;--fig-rule:#ddd4c2}
 @media(prefers-color-scheme:dark){:root{--fig-anchor:#e76624;--fig-hit:#338ced;
- --fig-other:#3b3527;--fig-ink:#e8e2d4;--fig-mute:#938a77;--fig-rule:#352f24}}
-.fig{width:100%;height:auto;display:block;margin:.6rem 0 0}
+ --fig-other:#564e3b;--fig-ink:#e8e2d4;--fig-mute:#938a77;--fig-rule:#4a4335}}
+.fig{width:100%;min-width:34rem;height:auto;display:block;margin:.6rem 0 0}
 .fig text{font:11px/1.3 ui-monospace,Menlo,monospace;fill:var(--fig-mute)}
 .fig text.name{font:12px/1.3 "Iowan Old Style",Palatino,Georgia,serif;fill:var(--fig-ink)}
 .fig text.lab{font-weight:600;fill:var(--fig-ink)}
 .fig .key{font:11px/1.3 ui-monospace,Menlo,monospace}
-.figwrap{overflow-x:auto}
+.figwrap,.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tablewrap table{min-width:30rem}
+/* On a narrow screen these scroll sideways. Say so, or a reader takes the
+   cut-off edge for the whole table. */
+.swipe{display:none}
+@media(max-width:34rem){.swipe{display:block;font-size:.74rem;
+ color:var(--fig-mute);margin:.3rem 0 0}}
 .legend{display:flex;flex-wrap:wrap;gap:1rem;margin:.7rem 0 0;font-size:.74rem;
  color:var(--muted);align-items:center}
 .legend i{display:inline-block;width:.75rem;height:.6rem;border-radius:2px;

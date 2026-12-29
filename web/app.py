@@ -85,9 +85,12 @@ def domain_table(evidence, esc):
         f"<td class=n>{r['ratio']}&times;</td>"
         f"<td class=n>{_p(r['p_value'])}</td></tr>"
         for r in evidence["dicts"][:12])
-    return ("<table><tr><th>Pfam domain beside it</th><th class=n>Genomes</th>"
+    return ("<div class=tablewrap><table>"
+            "<tr><th>Pfam domain beside it</th><th class=n>Genomes</th>"
             "<th class=n>Genera</th><th class=n>Ratio</th><th class=n>p</th></tr>"
-            f"{rows}</table>")
+            f"{rows}</table>"
+            "<p class=swipe>Scroll the table sideways for the rest of the "
+            "columns.</p></div>")
 
 
 def word_table(evidence, esc):
@@ -105,9 +108,13 @@ def word_table(evidence, esc):
             f"<td class=n>{'&mdash;' if r['ratio'] is None else str(r['ratio']) + '&times;'}</td>"
             f"<td class=n>{_p(r['p_value'])}</td>"
             f"<td class=n>{_p(r.get('p_value_one_per_clade'))}</td></tr>")
-    return ("<table><tr><th>Gene word nearby</th><th class=n>Genomes</th>"
+    return ("<div class=tablewrap><table>"
+            "<tr><th>Gene word nearby</th><th class=n>Genomes</th>"
             "<th class=n>Genera</th><th class=n>Ratio</th><th class=n>p</th>"
-            "<th class=n>p, one per genus</th></tr>" + "".join(out) + "</table>")
+            "<th class=n>p, one per genus</th></tr>"
+            + "".join(out) + "</table>"
+            "<p class=swipe>Scroll the table sideways for the rest of the "
+            "columns.</p></div>")
 
 
 def control_box(controls, esc):
@@ -170,7 +177,7 @@ means nothing is annotated in that slot. Hovering a gene names it. {strand_note}
 The last two rows are genomes where
 {esc(lead['name'])} is <em>not</em> next door, because a picture that showed only
 the agreeing cases would not be evidence of anything.</p>
-<div class=figwrap>{svg}</div>
+<div class=figwrap>{svg}<p class=swipe>Scroll the map sideways to see every gene.</p></div>
 <div class=legend>
 <span><i style="background:var(--fig-anchor)"></i>this domain</span>
 <span><i style="background:var(--fig-hit)"></i>{esc(lead['name'])} ({esc(lead['pfam'])})</span>
@@ -227,7 +234,7 @@ once per genome, against a background sample drawn from the same genome. Domains
 than gene names, because the same protein fold reaches the agent under several names and
 counting words splits one piece of evidence into three weak ones.</p>
 {domain_table(by_domain, esc)}
-{figures.enrichment((by_domain or {}).get("dicts") or [])}
+<div class=figwrap>{figures.enrichment((by_domain or {}).get("dicts") or [])}<p class=swipe>Scroll the chart sideways to see every row.</p></div>
 <p class=small>How much commoner each domain is beside this one than elsewhere in the
 same genomes. A hollow mark is a domain seen in fewer than three genera, which the
 agent does not count as evidence however large its ratio. They are drawn rather than
