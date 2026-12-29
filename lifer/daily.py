@@ -1,5 +1,5 @@
 """One day's work. The agent wakes, does what it can, writes it down, sleeps."""
-import argparse, json, os
+import argparse, json, os, time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import connector, coordinates, domains, independence, neighbourhood, sources, store
@@ -38,9 +38,26 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
             store.bookmark(conn, "members_cursor", "")
             break
 
+    # Reading is the only step that can run long, because it waits on other
+    # people's servers. It gets a budget; whatever is unread stays queued
+    # for tomorrow, which is the whole point of an agent that comes back.
+    budget = float(os.environ.get("LIFER_READ_BUDGET", "900"))
+    started = time.monotonic()
     queue = store.next_queued(conn, genomes)
+    results = []
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(lambda r: (r, read_one(r)), queue))
+        futures = {pool.submit(read_one, row): row for row in queue}
+        for future in futures:
+            left = budget - (time.monotonic() - started)
+            if left <= 0:
+                break
+            try:
+                results.append((futures[future], future.result(timeout=left)))
+            except Exception:                         # noqa: BLE001 - timed out or failed
+                continue
+    if len(results) < len(queue):
+        did.append(f"ran out of reading time with {len(queue) - len(results)} genome(s) "
+                   f"left; they stay queued for tomorrow")
     read = 0
     for row, record in results:
         if record is None:

@@ -129,10 +129,16 @@ def alphafold(uniprot_acc):
     }
 
 
-def genome_annotation(embl_acc, path):
-    """Annotation only, without the sequence, written to disk."""
+def genome_annotation(embl_acc, path, timeout=120, tries=2):
+    """Annotation only, without the sequence, written to disk.
+
+    The timeout used to be 600 seconds with four tries. One unlucky genome
+    could therefore sit for forty minutes and outlast the whole daily
+    automation, taking the day's work with it. A genome that will not
+    answer in two minutes is better skipped and tried again tomorrow.
+    """
     url = f"{EBI}/ena/browser/api/embl/{embl_acc}?annotationOnly=true"
-    text = _get(url, as_json=False, timeout=600)
+    text = _get(url, as_json=False, timeout=timeout, tries=tries)
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(text)
     return path

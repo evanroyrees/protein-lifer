@@ -30,7 +30,7 @@ BATCH = 90
 BACKGROUND_PER_GENOME = 60
 
 
-def pfam_of(accessions, workers=6, conn=None):
+def pfam_of(accessions, workers=4, conn=None):
     """Pfam domains for each UniProt entry, and which lookups failed.
 
     Returns (found, failed). The distinction matters more than it looks: a
@@ -60,28 +60,45 @@ def pfam_of(accessions, workers=6, conn=None):
         except Exception:                             # noqa: BLE001 - say so, don't pretend
             return chunk, None
 
-    fresh, failed = {}, set()
+    def harvest(chunk, results, fresh):
+        returned = set()
+        for rec in results:
+            doms = {}
+            for xref in rec.get("uniProtKBCrossReferences", []):
+                if xref.get("database") != "Pfam":
+                    continue
+                name = next((p["value"] for p in xref.get("properties", [])
+                             if p["key"] == "EntryName"), xref["id"])
+                doms[xref["id"]] = name
+            fresh[rec["primaryAccession"]] = doms
+            returned.add(rec["primaryAccession"])
+        # UniProt answered, so an accession it did not mention genuinely has
+        # no Pfam domain, or no entry. That is a real absence.
+        for acc in chunk:
+            if acc not in returned:
+                fresh[acc] = {}
+
+    fresh, failed, retry = {}, set(), []
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for chunk, results in pool.map(fetch, chunks):
             if results is None:
-                failed |= set(chunk)
+                retry.append(chunk)
                 continue
-            returned = set()
-            for rec in results:
-                doms = {}
-                for xref in rec.get("uniProtKBCrossReferences", []):
-                    if xref.get("database") != "Pfam":
-                        continue
-                    name = next((p["value"] for p in xref.get("properties", [])
-                                 if p["key"] == "EntryName"), xref["id"])
-                    doms[xref["id"]] = name
-                fresh[rec["primaryAccession"]] = doms
-                returned.add(rec["primaryAccession"])
-            # UniProt answered, so an accession it did not mention genuinely
-            # has no Pfam domain, or no entry. That is a real absence.
-            for acc in chunk:
-                if acc not in returned:
-                    fresh[acc] = {}
+            harvest(chunk, results, fresh)
+
+    # A batch usually fails because it was too big or came too fast, not
+    # because the proteins are unknown. Halve it and ask again, one at a
+    # time, before writing a genome off for the day.
+    for chunk in retry:
+        halves = [chunk[:len(chunk) // 2], chunk[len(chunk) // 2:]]
+        for half in halves:
+            if not half:
+                continue
+            _, results = fetch(half)
+            if results is None:
+                failed |= set(half)
+            else:
+                harvest(half, results, fresh)
 
     if conn is not None and fresh:
         from . import store

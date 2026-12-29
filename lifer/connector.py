@@ -19,7 +19,7 @@ runs on a laptop with no Sprite anywhere.
 
     python3 -m lifer.connector     # what the gateway offers, and a round trip
 """
-import json, os, sys, urllib.request
+import json, os, sys, time, urllib.request
 
 GATEWAY = os.environ.get("SPRITE_GATEWAY", "http://sprite.internal/v1/gateway")
 CONNECTION = os.environ.get("PINECONE_CONNECTION", "")
@@ -82,8 +82,21 @@ def ensure_index():
         })
         print(f"connector: created Pinecone index {INDEX!r} "
               f"({DIMENSION}d, {CLOUD}/{REGION})", file=sys.stderr)
-    _index_ready = True
-    return True
+    # A serverless index answers 412 Precondition Failed for its first few
+    # seconds. Without this wait the agent's very first day of evidence is
+    # the one day that never gets stored, which is the worst day to lose.
+    for _ in range(int(os.environ.get("PINECONE_READY_TRIES", "20"))):
+        try:
+            state = _call(f"/indexes/{INDEX}")
+        except Exception:                             # noqa: BLE001
+            state = {}
+        if (state.get("status") or {}).get("ready"):
+            _index_ready = True
+            return True
+        time.sleep(3)
+    print(f"connector: index {INDEX!r} is not ready yet; "
+          f"today's evidence may not be stored", file=sys.stderr)
+    return False
 
 
 def embed(texts, input_type="passage"):
@@ -138,9 +151,18 @@ if __name__ == "__main__":
     print("connection id: ", CONNECTION or "(unset, connector is off)")
     print("provider:      ", PROVIDER)
     print("index:         ", INDEX, f"({DIMENSION}d, namespace {NAMESPACE})")
-    whole = json.dumps(offered(), indent=2)
-    print(f"gateway offers ({len(whole)} chars):")
-    print(whole)
+    # The full listing runs to six figures of characters, which is no use
+    # to anybody reading a terminal. Only two parts of it matter here.
+    listing = offered()
+    if isinstance(listing, dict):
+        available = listing.get("available")
+        print("gateway connections:", json.dumps(listing.get("connections"))[:800])
+        print("gateway restricted: ", json.dumps(listing.get("restricted"))[:400])
+        print("gateway available:  ",
+              len(available) if isinstance(available, list) else available,
+              "(not listed in full; it is enormous)")
+    else:
+        print("gateway offers:     ", str(listing)[:400])
     if available():
         try:
             print("indexes:       ", json.dumps(_call("/indexes"))[:600])
