@@ -1,5 +1,10 @@
 # Deploying The Lifer to a Fly.io Sprite (Sprites 2)
 
+> This is the guide, written from the documentation and corrected
+> afterwards. [DEPLOYED.md](DEPLOYED.md) is the log of the commands
+> actually run, in order, including the ones that were wrong. Where
+> the two disagree, believe the log.
+
 Run everything below from your own machine, where `flyctl` is logged in.
 
 **Read this first — it changes the shape of the deploy:**

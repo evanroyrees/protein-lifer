@@ -124,9 +124,11 @@ by the gateway, and sending data calls to a second slug earns a 403
 
     python3 -m lifer.connector     # prints what the gateway will let it reach
 
-Deployment commands are in [DEPLOY.md](DEPLOY.md), and everything in them
-that could not be verified against the live docs is marked as such there
-and listed in [NOTES.md](NOTES.md).
+Deployment commands are in [DEPLOY.md](DEPLOY.md), with anything that could
+not be verified marked as such and listed in [NOTES.md](NOTES.md).
+[DEPLOYED.md](DEPLOYED.md) is the log of what was actually run to put this
+on a Sprite, mistakes included; where the guide and the log disagree,
+believe the log.
 
 ## Data
 
