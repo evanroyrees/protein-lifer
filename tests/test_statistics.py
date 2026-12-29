@@ -76,5 +76,51 @@ class CladeIndependence(unittest.TestCase):
         self.assertTrue(got["verdict"].startswith("holds"))
 
 
+class FailedLookupsAreNotAbsences(unittest.TestCase):
+    """The bug that made a published number fall while evidence grew.
+
+    A UniProt batch that fails returns nothing, which looks exactly like a
+    neighbour with no Pfam domain. Counted that way, a bad minute on the
+    network quietly lowers the figure on a public page.
+    """
+
+    def records(self, n=6):
+        out = []
+        for i in range(n):
+            out.append({
+                "genome": f"c{i}", "organism": f"Genus{i} sp.", "anchor": f"A{i}",
+                "source": "uniprot-coordinates",
+                "neighbours": [{"product": "x", "informative": True,
+                                "protein_id": f"N{i}", "distance": 1}],
+                "background": [{"product": "y", "informative": True,
+                                "protein_id": f"B{i}{j}"} for j in range(20)],
+            })
+        return out
+
+    def test_a_genome_whose_lookup_failed_leaves_the_denominator(self):
+        from lifer import domains
+        records = self.records()
+        real = domains.pfam_of
+
+        def fake(accessions, workers=6, conn=None):
+            found = {a: ({"PF00001": "Thing"} if a.startswith("N") else {})
+                     for a in accessions if not a.startswith("N0")}
+            return found, {a for a in accessions if a.startswith("N0")}
+
+        domains.pfam_of = fake
+        try:
+            out = domains.enrichment(records, min_genomes=1)
+        finally:
+            domains.pfam_of = real
+
+        self.assertEqual(out["genomes_skipped"], 1)
+        self.assertEqual(out["genomes"], 5)
+        self.assertIn("not counted", out["note"])
+        row = next(r for r in out["rows"] if r["pfam"] == "PF00001")
+        # Five genomes looked up, five carry it: the failure is absent from
+        # both halves rather than counted as five out of six.
+        self.assertEqual((row["genomes_near"], row["genomes_total"]), (5, 5))
+
+
 if __name__ == "__main__":
     unittest.main()

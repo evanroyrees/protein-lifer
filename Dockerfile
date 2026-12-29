@@ -30,7 +30,13 @@ RUN chmod +x /opt/lifer/run_on_sprite.sh && mkdir -p /data
 
 EXPOSE 8080
 
-# Sprites start the image's command as the Sprite's init process (init=auto).
-# The HTTP server is registered separately as a Sprite *service*, so this is
-# only the fallback for `docker run` locally.
-CMD ["python3", "-m", "web.app"]
+# Sprites run the image's command as the Sprite's init process, and the web
+# server is registered separately as a Sprite service. If init also started
+# the server, the two would fight over port 8080 and the service would fail
+# with "Address already in use" — and a crashed server would take init with
+# it instead of being restarted. So init does nothing but stay alive, and
+# the service owns the server and restarts it.
+#
+# Locally, run it yourself:
+#   docker run -p 8080:8080 IMAGE python3 -m web.app
+CMD ["sleep", "infinity"]

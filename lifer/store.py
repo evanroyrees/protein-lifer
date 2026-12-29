@@ -171,6 +171,42 @@ def latest_evidence(conn, kind=None):
     return out
 
 
+PFAM_CACHE = """
+CREATE TABLE IF NOT EXISTS pfam_cache (
+  accession TEXT PRIMARY KEY, looked_up_at TEXT, domains TEXT);
+"""
+
+
+def cached_pfam(conn, accessions):
+    """What the agent already knows about these proteins' domains.
+
+    Cached because a lookup that fails is not the same as a protein with no
+    domains, and because without a cache a transient API failure silently
+    moves a published number. Pfam membership of a known protein does not
+    change from one day to the next, so this is also simply cheaper.
+    """
+    conn.executescript(PFAM_CACHE)
+    out = {}
+    accessions = list(accessions)
+    for i in range(0, len(accessions), 400):
+        chunk = accessions[i:i + 400]
+        marks = ",".join("?" * len(chunk))
+        for row in conn.execute(
+                f"SELECT accession, domains FROM pfam_cache WHERE accession IN ({marks})",
+                chunk):
+            out[row["accession"]] = json.loads(row["domains"])
+    return out
+
+
+def save_pfam(conn, found):
+    """found: {accession: {pfam: name}}. Only successful lookups belong here."""
+    conn.executescript(PFAM_CACHE)
+    conn.executemany("INSERT OR REPLACE INTO pfam_cache VALUES (?,?,?)",
+                     [(acc, now(), json.dumps(doms)) for acc, doms in found.items()])
+    conn.commit()
+    return len(found)
+
+
 def save_control(conn, result):
     """The last time the method was checked on a family whose answer is known."""
     conn.execute("CREATE TABLE IF NOT EXISTS control (pfam TEXT PRIMARY KEY,"

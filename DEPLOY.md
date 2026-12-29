@@ -51,7 +51,7 @@ does **not** work against Sprites 2 orgs.
 
 There are two routes. The short one needs no container registry.
 
-### The short route, which is the one used
+### The short route, not the one used
 
 The agent is pure Python standard library. A Sprite created with no
 `--image` runs a base Ubuntu, which already has `python3`, so the whole
@@ -66,15 +66,22 @@ fly sprites file push -o "$ORG" -s "$SPRITE" -p run_on_sprite.sh /opt/lifer/run_
 Check the Sprite's Python once, from `fly sprites console`: the code needs
 3.11 or later. Nothing else is installed and nothing is compiled.
 
-This was chosen over the image because the image buys almost nothing here
-and costs a registry login. The Dockerfile stays in the repository, so the
-other route is always available and the build is reproducible either way.
+This route was not used in the end. Docker Desktop's credential helper hung
+on the Mac and the GitHub token there had no `write:packages`, so the image
+is built by `.github/workflows/image.yml` on GitHub Actions instead, which
+already holds a registry credential. The route is kept here because it needs
+nothing but flyctl and is the quickest way to stand up a copy.
 
 ### The image route
+
+The workflow does this on every push that touches the code:
 
 ```sh
 docker buildx build --platform linux/amd64 -t "$IMAGE" --push .
 ```
+
+The package it pushes starts private. Make it public once, under Packages on
+the repository page, or Fly cannot pull it without credentials.
 
 The build context is the repository root and the Dockerfile is at its top
 level. `linux/amd64` is required. The tag must be explicit: a missing tag,
@@ -178,22 +185,22 @@ fly sprites exec -o "$ORG" -s "$SPRITE" -- sh -lc 'curl -sS http://sprite.intern
 
 ## 5. Register the HTTP service on port 8080
 
+The image carries LIFER_DB, PYTHONPATH and PORT already, and its init does
+not start the server, so the service owns it:
+
 ```sh
 fly sprites services register -o "$ORG" -s "$SPRITE" http \
   --port 8080 \
   --protocol http \
   --restart always \
-  --cwd /opt/lifer \
-  --env LIFER_DB=/data/lifer.sqlite \
-  --env PYTHONPATH=/opt/lifer \
-  --env PORT=8080 \
-  --env PINECONE_CONNECTION=YOUR-CONNECTION-ID \
-  --env PINECONE_NAMESPACE=lifer \
   -- python3 -m web.app
 ```
 
-The service name `http` matters: the `http` service is the one that gets the
-Sprite's short URL. The app already binds `0.0.0.0:8080`, which is required.
+The service name `http` matters: that is the one that gets the Sprite's
+short URL. The app binds `0.0.0.0:8080`, which is required. `--restart
+always` is what brings the page back if the server dies.
+
+`fly sprites services logs` streams and does not return; add `--no-tail`.
 
 > **About the connector.** The documented gateway path is
 > `http://sprite.internal/v1/gateway/<provider>/<connection_id>/<path>`, and
@@ -305,7 +312,7 @@ fly sprites automations create -o "$ORG" "$SPRITE" daily \
   --after sleep_if_woken \
   --timeout 30m \
   --paused \
-  -- /bin/sh -lc 'LIFER_GENOMES_PER_DAY=12 LIFER_CONTROL_DB=/data/control.sqlite PINECONE_CONNECTION=YOUR-CONNECTION-ID /opt/lifer/run_on_sprite.sh >>/data/daily.log 2>&1'
+  -- /bin/sh -lc 'LIFER_GENOMES_PER_DAY=12 LIFER_CONTROL_DB=/data/control.sqlite /opt/lifer/run_on_sprite.sh >>/data/daily.log 2>&1'
 ```
 
 `--after sleep_if_woken` lets the Sprite go back to sleep if the automation is
@@ -342,6 +349,7 @@ once by hand and watched before it is let loose:
 
 ```sh
 fly sprites automations run    -o "$ORG" "$SPRITE" daily
+fly sprites automations get    -o "$ORG" "$SPRITE" daily   # run returns when accepted, not finished
 fly sprites automations resume -o "$ORG" "$SPRITE" daily
 ```
 

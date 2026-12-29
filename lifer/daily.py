@@ -65,9 +65,16 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
         except Exception as exc:                      # noqa: BLE001
             did.append(f"could not re-check the method today: {exc}")
 
-    fresh = store.save_papers(conn, sources.literature(NAMES))
-    if fresh:
-        did.append(f"{len(fresh)} paper(s) mentioned it for the first time")
+    # Europe PMC goes down from time to time. Nobody writing a paper about
+    # this domain overnight is a normal result; the literature check failing
+    # is not a reason to throw away a day's genome reading.
+    try:
+        fresh = store.save_papers(conn, sources.literature(NAMES))
+        if fresh:
+            did.append(f"{len(fresh)} paper(s) mentioned it for the first time")
+    except Exception as exc:                          # noqa: BLE001
+        did.append(f"could not reach the literature today ({type(exc).__name__}); "
+                   f"the rest of the day's work stands")
 
     records = store.all_neighbourhoods(conn)
     table = neighbourhood.enrichment(records) if records else []
@@ -95,9 +102,11 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
     # The same question asked of Pfam domains, which do not change name
     # between annotators the way gene products do.
     try:
-        by_domain = domains.enrichment(records)
+        by_domain = domains.enrichment(records, conn=conn)
     except Exception as exc:                          # noqa: BLE001
         by_domain = {"genomes": 0, "rows": [], "note": f"domain pass failed: {exc}"}
+    if by_domain.get("note"):
+        did.append(by_domain["note"])
     if by_domain["rows"]:
         store.save_evidence(
             conn, "domains",
