@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from lifer import neighbourhood, store                      # noqa: E402
+from web import figures                                     # noqa: E402
 
 PORT = int(os.environ.get("PORT", "8080"))
 
@@ -56,7 +57,7 @@ a{color:var(--accent)}
  :root{--ink:#e8e2d4;--paper:#14130f;--rule:#352f24;--accent:#d2794f;--muted:#938a77;
   --good:#7fb792;--warn:#cdab5c;--card:rgba(210,121,79,.07)}
  .day pre{color:#c3bcac}}
-"""
+""" + figures.CSS
 
 
 def _p(value):
@@ -127,6 +128,44 @@ def control_box(controls, esc):
     return "".join(out)
 
 
+def gene_maps(conn, by_domain, esc):
+    """The evidence as a picture: the genes themselves, in genome order."""
+    rows = (by_domain or {}).get("dicts") or []
+    if not rows:
+        return ""
+    lead = rows[0]
+    records = [r for r in store.all_neighbourhoods(conn)
+               if r.get("source") == "uniprot-coordinates"]
+    if not records:
+        return ""
+    wanted = {n.get("protein_id") for r in records for n in r["neighbours"]}
+    known = store.cached_pfam(conn, [a for a in wanted if a])
+    if not known:
+        return ""
+
+    def carries(accession):
+        return bool(accession) and lead["pfam"] in (known.get(accession) or {})
+
+    svg = figures.neighbourhood(records, carries, "the domain", lead["name"])
+    if not svg:
+        return ""
+    return f"""
+<h2>The evidence, as genes</h2>
+<p class=small>Each row is one genome, from a different genus, with the five genes
+either side of this domain in the order they appear on the chromosome. A flat line
+means nothing is annotated in that slot. Hovering a gene names it. Genes are only
+pointed where the record says which strand they are read from; the rest are drawn
+blunt rather than guessed at. The last two rows are genomes where
+{esc(lead['name'])} is <em>not</em> next door, because a picture that showed only
+the agreeing cases would not be evidence of anything.</p>
+<div class=figwrap>{svg}</div>
+<div class=legend>
+<span><i style="background:var(--fig-anchor)"></i>this domain</span>
+<span><i style="background:var(--fig-hit)"></i>{esc(lead['name'])} ({esc(lead['pfam'])})</span>
+<span><i style="background:transparent;border:2px solid var(--fig-other)"></i>any other gene</span>
+</div>"""
+
+
 def page(conn):
     facts_row = conn.execute(
         "SELECT facts FROM snapshot ORDER BY day DESC LIMIT 1").fetchone()
@@ -176,6 +215,12 @@ once per genome, against a background sample drawn from the same genome. Domains
 than gene names, because the same protein fold reaches the agent under several names and
 counting words splits one piece of evidence into three weak ones.</p>
 {domain_table(by_domain, esc)}
+{figures.enrichment((by_domain or {}).get("dicts") or [])}
+<p class=small>How much commoner each domain is beside this one than elsewhere in the
+same genomes. A hollow mark is a domain seen in fewer than three genera, which the
+agent does not count as evidence however large its ratio. They are drawn rather than
+dropped.</p>
+{gene_maps(conn, by_domain, esc)}
 
 <h2>The evidence: words beside it</h2>
 <p class=small>The same question asked of gene names, which cover more genomes but are not

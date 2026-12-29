@@ -81,6 +81,7 @@ def gene_coordinates(accessions, workers=8):
                         "accession": entry.get("accession"),
                         "contig": (loc.get("nucleotideId") or "").split(".")[0],
                         "start": loc["start"],
+                        "strand": -1 if loc.get("reverseStrand") else 1,
                         "product": _name(entry),
                     })
                     break
@@ -106,7 +107,8 @@ def neighbours_of(contig, uniprot_acc, window=5, background_size=200):
         product = (gene["product"] or "").strip()
         item = {"product": product,
                 "informative": bool(product) and not VAGUE.match(product),
-                "protein_id": gene["accession"]}
+                "protein_id": gene["accession"],
+                "strand": gene.get("strand")}
         if distance is not None:
             item["distance"] = distance
         return item
