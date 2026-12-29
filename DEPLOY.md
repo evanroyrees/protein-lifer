@@ -208,12 +208,18 @@ always` is what brings the page back if the server dies.
 > Until that variable is set, `connector.available()` is false and every
 > Pinecone call is a no-op, so the agent runs fine without it.
 >
-> Two provider slugs are used, because Pinecone has two surfaces: embeddings
-> from the control plane and vectors from the index host. They default to
-> `pinecone` and `pinecone-data` and are overridden with
-> `PINECONE_PROVIDER` and `PINECONE_DATA_PROVIDER` if the gateway names them
-> differently. Before trusting any of it, ask the gateway what it offers,
-> from a console on the Sprite:
+> One slug covers everything. Pinecone has a control plane and per-index
+> hosts, but the gateway hides that: data calls go under the same slug with
+> the index name in the path. Sending them anywhere else returns a 403
+> `connection provider mismatch` from the gateway itself. The agent creates
+> its index on first use, so there is nothing to set up in Pinecone.
+>
+> The connector's access policy starts as "allow all", which lets any Sprite
+> in the org use the key. Narrowing it to `lifer` in the Fly dashboard is
+> worth the ten seconds.
+>
+> Before trusting any of it, ask the gateway what it offers, from a console
+> on the Sprite:
 >
 > ```sh
 > fly sprites console -o "$ORG" "$SPRITE"

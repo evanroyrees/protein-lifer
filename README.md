@@ -112,9 +112,15 @@ The **Pinecone connector** gives it a memory that outlasts any one day:
 every piece of evidence it computes is embedded and stored, so it can ask
 whether it has seen a pattern before in any year of its life. The key never
 touches the Sprite. The connector gateway holds it and adds it to the
-request, and the agent only ever speaks to `sprite.internal`. The whole
-connector degrades to a no-op when it is not configured, so the same code
-runs on a laptop.
+request, and the agent only ever speaks to `sprite.internal`. The agent
+creates its own index the first time it needs one, so a fresh Sprite needs
+no setting up. The whole connector degrades to a no-op when
+`PINECONE_CONNECTION` is unset, so the same code runs on a laptop.
+
+Everything goes through one provider slug, with the index name in the path.
+Pinecone's own split between a control plane and per-index hosts is hidden
+by the gateway, and sending data calls to a second slug earns a 403
+`connection provider mismatch` before Pinecone ever sees them.
 
     python3 -m lifer.connector     # prints what the gateway will let it reach
 
