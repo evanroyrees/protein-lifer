@@ -201,6 +201,13 @@ short URL. The app binds `0.0.0.0:8080`, which is required. `--restart
 always` is what brings the page back if the server dies.
 
 `fly sprites services logs` streams and does not return; add `--no-tail`.
+`fly sprites services unregister` needs `--yes` when it is not run by hand:
+without it the service quietly stays, and nothing says so.
+
+If the Sprite was created from an image whose command starts the server, its
+init already holds port 8080 and this service cannot have it. Rather than
+recreate the Sprite and lose its URL, give the service another port: the
+public URL follows the service named `http` whichever port it binds.
 
 > **About the connector.** The documented gateway path is
 > `http://sprite.internal/v1/gateway/<provider>/<connection_id>/<path>`, and
@@ -260,8 +267,9 @@ fly sprites file push -o "$ORG" -s "$SPRITE" -p seed/lifer-seed.sqlite /data/lif
 fly sprites file push -o "$ORG" -s "$SPRITE" -p seed/control-seed.sqlite /data/control.sqlite
 ```
 
-Checked against `fly sprites file push --help` on flyctl 0.5.43: local path
-first, then the path on the Sprite, and `-p` creates missing parents.
+Checked against flyctl 0.5.43: local path first, then the path on the
+Sprite. Pass `-p` always, even when the remote directory exists; without it
+the command answers "remote directory /data does not exist".
 
 `run_on_sprite.sh` is committed executable, but if a copy ever arrives
 without the bit set, run it as `bash /opt/lifer/run_on_sprite.sh`.

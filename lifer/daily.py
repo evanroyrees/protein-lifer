@@ -43,9 +43,15 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
     # for tomorrow, which is the whole point of an agent that comes back.
     budget = float(os.environ.get("LIFER_READ_BUDGET", "900"))
     started = time.monotonic()
+    back = store.requeue_absent(conn)
+    if back:
+        did.append(f"returned {back} genome(s) to the queue that a failed download "
+                   f"had retired as if the protein were not there")
+
     queue = store.next_queued(conn, genomes)
     results = []
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    pool = ThreadPoolExecutor(max_workers=4)
+    try:
         futures = {pool.submit(read_one, row): row for row in queue}
         for future in futures:
             left = budget - (time.monotonic() - started)
@@ -55,13 +61,20 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
                 results.append((futures[future], future.result(timeout=left)))
             except Exception:                         # noqa: BLE001 - timed out or failed
                 continue
+    finally:
+        # Leaving the `with` form would wait for every download already
+        # submitted, which made the budget no limit at all.
+        pool.shutdown(wait=False, cancel_futures=True)
     if len(results) < len(queue):
         did.append(f"ran out of reading time with {len(queue) - len(results)} genome(s) "
                    f"left; they stay queued for tomorrow")
     read = 0
-    for row, record in results:
+    for row, (record, reason) in results:
         if record is None:
-            store.mark(conn, row["accession"], "absent")
+            if reason == "failed":
+                store.note_attempt(conn, row["accession"])
+            else:
+                store.mark(conn, row["accession"], "absent")
             continue
         record["organism"] = row["organism"]
         record["lineage"] = json.loads(row["lineage"] or "[]")
@@ -145,22 +158,31 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
 def read_one(row):
     """One genome, by whichever route can see it.
 
+    Returns (record, reason). The reason matters: "absent" means this
+    genome really has nothing to say, and is final; "failed" means the
+    network would not answer, which is not a fact about biology and must
+    not retire the genome for good.
+
     ENA serves a finished genome as an EMBL flat file with every CDS in
     order. It will not serve a single contig of a whole-genome-shotgun set,
     and most bacterial genomes are WGS, so the coordinate route picks up
     what ENA drops.
     """
+    broke = False
     try:
         record = neighbourhood.neighbours_of(row["embl"], row["protein_id"])
         if record is not None:
             record["source"] = "ena-embl"
-            return record
+            return record, "ok"
     except Exception:                                 # noqa: BLE001 - network, or no such record
-        pass
+        broke = True
     try:
-        return coordinates.neighbours_of(row["embl"], row["accession"])
+        record = coordinates.neighbours_of(row["embl"], row["accession"])
     except Exception:                                 # noqa: BLE001
-        return None
+        return None, "failed"
+    if record is not None:
+        return record, "ok"
+    return None, ("failed" if broke else "absent")
 
 
 def _p(value):

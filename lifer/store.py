@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS snapshot (
 CREATE TABLE IF NOT EXISTS member (
   accession TEXT PRIMARY KEY, organism TEXT, name TEXT,
   embl TEXT, protein_id TEXT, state TEXT DEFAULT 'queued', seen_at TEXT,
-  lineage TEXT DEFAULT '');
+  lineage TEXT DEFAULT '', attempts INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS neighbourhood (
   accession TEXT PRIMARY KEY, genome TEXT, read_at TEXT, payload TEXT);
 CREATE TABLE IF NOT EXISTS paper (
@@ -38,8 +38,12 @@ def connect(path=None):
             conn.execute("DROP TABLE evidence")
     conn.executescript(SCHEMA)
     # Older databases predate the lineage column; add it rather than rebuild.
-    if "lineage" not in {r[1] for r in conn.execute("PRAGMA table_info(member)")}:
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(member)")}
+    if "lineage" not in columns:
         conn.execute("ALTER TABLE member ADD COLUMN lineage TEXT DEFAULT ''")
+        conn.commit()
+    if "attempts" not in columns:
+        conn.execute("ALTER TABLE member ADD COLUMN attempts INTEGER DEFAULT 0")
         conn.commit()
     return conn
 
@@ -97,9 +101,37 @@ def bookmark(conn, key, value=None):
 
 
 def next_queued(conn, limit):
+    """The least-tried members first, so one unreachable genome cannot block the queue."""
     return conn.execute(
-        "SELECT * FROM member WHERE state='queued' ORDER BY seen_at LIMIT ?", (limit,)
-    ).fetchall()
+        "SELECT * FROM member WHERE state='queued' ORDER BY attempts, seen_at LIMIT ?",
+        (limit,)).fetchall()
+
+
+def note_attempt(conn, accession, give_up_after=3):
+    """A genome the network would not give up. Try again another day, within reason."""
+    conn.execute("UPDATE member SET attempts = attempts + 1 WHERE accession=?", (accession,))
+    row = conn.execute("SELECT attempts FROM member WHERE accession=?", (accession,)).fetchone()
+    if row and row["attempts"] >= give_up_after:
+        conn.execute("UPDATE member SET state='unreachable' WHERE accession=?", (accession,))
+    conn.commit()
+    return row["attempts"] if row else 0
+
+
+def requeue_absent(conn):
+    """Once: give back the members that a network failure retired by mistake.
+
+    `absent` used to mean both "this genome does not contain the protein"
+    and "the download failed", and only the first is a fact. Those marked
+    before the two were told apart are returned to the queue. A genome that
+    really has nothing fails again at once and costs almost nothing.
+    """
+    if bookmark(conn, "requeued_absent"):
+        return 0
+    changed = conn.execute(
+        "UPDATE member SET state='queued' WHERE state='absent'").rowcount
+    bookmark(conn, "requeued_absent", today())
+    conn.commit()
+    return changed
 
 
 def mark(conn, accession, state):

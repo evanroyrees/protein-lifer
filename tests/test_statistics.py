@@ -122,5 +122,47 @@ class FailedLookupsAreNotAbsences(unittest.TestCase):
         self.assertEqual((row["genomes_near"], row["genomes_total"]), (5, 5))
 
 
+class FailureIsNotAbsence(unittest.TestCase):
+    """A download that failed says nothing about whether the protein is there."""
+
+    def setUp(self):
+        from lifer import store
+        self.store = store
+        self.conn = store.connect(":memory:")
+        self.conn.execute(
+            "INSERT INTO member (accession,organism,name,embl,protein_id,seen_at)"
+            " VALUES ('A','Genus sp.','p','E','P','now')")
+        self.conn.commit()
+
+    def state(self):
+        return self.conn.execute(
+            "SELECT state, attempts FROM member WHERE accession='A'").fetchone()
+
+    def test_a_failure_leaves_the_genome_queued_until_it_has_had_a_fair_chance(self):
+        self.store.note_attempt(self.conn, "A")
+        self.assertEqual(self.state()["state"], "queued")
+        self.store.note_attempt(self.conn, "A")
+        self.assertEqual(self.state()["state"], "queued")
+        self.store.note_attempt(self.conn, "A")
+        self.assertEqual(self.state()["state"], "unreachable")
+
+    def test_the_least_tried_genome_comes_first(self):
+        self.conn.execute(
+            "INSERT INTO member (accession,organism,name,embl,protein_id,seen_at)"
+            " VALUES ('B','Other sp.','p','E2','P2','later')")
+        self.conn.commit()
+        self.store.note_attempt(self.conn, "A")
+        self.assertEqual([r["accession"] for r in self.store.next_queued(self.conn, 2)],
+                         ["B", "A"])
+
+    def test_wrongly_retired_genomes_come_back_exactly_once(self):
+        self.store.mark(self.conn, "A", "absent")
+        self.assertEqual(self.store.requeue_absent(self.conn), 1)
+        self.assertEqual(self.state()["state"], "queued")
+        self.store.mark(self.conn, "A", "absent")
+        self.assertEqual(self.store.requeue_absent(self.conn), 0)
+        self.assertEqual(self.state()["state"], "absent")
+
+
 if __name__ == "__main__":
     unittest.main()
