@@ -31,6 +31,8 @@ DIMENSION = int(os.environ.get("PINECONE_DIMENSION", "1024"))   # multilingual-e
 CLOUD = os.environ.get("PINECONE_CLOUD", "aws")
 REGION = os.environ.get("PINECONE_REGION", "us-east-1")
 TIMEOUT = int(os.environ.get("PINECONE_TIMEOUT", "60"))
+# A 502 from the gateway once cost a whole day's evidence, silently.
+TRIES = int(os.environ.get("PINECONE_TRIES", "3"))
 
 _index_ready = False
 
@@ -116,17 +118,24 @@ def remember(items):
     """
     if not available() or not items:
         return 0
-    try:
-        ensure_index()
-        vectors = embed([i["text"] for i in items])
-        _call(f"/indexes/{INDEX}/vectors/upsert",
-              {"namespace": NAMESPACE,
-               "vectors": [{"id": i["id"], "values": v, "metadata": i.get("metadata", {})}
-                           for i, v in zip(items, vectors)]})
-        return len(items)
-    except Exception as exc:                          # noqa: BLE001
-        print(f"connector: could not store evidence: {exc}", file=sys.stderr)
-        return 0
+    last = None
+    for attempt in range(TRIES):
+        try:
+            ensure_index()
+            vectors = embed([i["text"] for i in items])
+            _call(f"/indexes/{INDEX}/vectors/upsert",
+                  {"namespace": NAMESPACE,
+                   "vectors": [{"id": i["id"], "values": v,
+                                "metadata": i.get("metadata", {})}
+                               for i, v in zip(items, vectors)]})
+            return len(items)
+        except Exception as exc:                      # noqa: BLE001
+            last = exc
+            if attempt + 1 < TRIES:
+                time.sleep(3 * (attempt + 1))
+    print(f"connector: could not store evidence after {TRIES} tries: {last}",
+          file=sys.stderr)
+    return 0
 
 
 def recall(question, top_k=8):

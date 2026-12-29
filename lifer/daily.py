@@ -48,8 +48,7 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
         did.append(f"put {back} genome(s) back in the queue to be judged again. They "
                    f"were retired as 'absent' while the code could not tell a genome "
                    f"with no record from a download that failed. Which each one was "
-                   f"is not recoverable, so they are all being asked again; most will "
-                   f"prove genuinely absent")
+                   f"is not recoverable, so they are all being asked again")
 
     queue = store.next_queued(conn, genomes)
     results = []
@@ -125,12 +124,20 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
             note="One genome per genus for the clade-corrected p value.")
 
     if connector.available():
-        connector.remember([
+        wanted = [
             {"id": f"ev:{store.today()}:{r['term']}",
              "text": f"Genes named '{r['term']}' sit beside {PFAM} in "
                      f"{r['genomes_near']} of {r['genomes_total']} genomes read.",
              "metadata": {"kind": "enrichment", "term": r["term"], "day": store.today()}}
-            for r in table[:20]])
+            for r in table[:20]]
+        stored = connector.remember(wanted)
+        if stored:
+            did.append(f"stored {stored} piece(s) of evidence in its long memory")
+        elif wanted:
+            # Say so. A day that quietly fails to reach the long memory is a
+            # gap nobody would ever notice from the page.
+            did.append(f"could not reach its long memory today, so {len(wanted)} piece(s) "
+                       f"of evidence are in SQLite but not in Pinecone")
 
     # The same question asked of Pfam domains, which do not change name
     # between annotators the way gene products do.
