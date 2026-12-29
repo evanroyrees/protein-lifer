@@ -155,10 +155,18 @@ class FailureIsNotAbsence(unittest.TestCase):
         self.assertEqual([r["accession"] for r in self.store.next_queued(self.conn, 2)],
                          ["B", "A"])
 
-    def test_wrongly_retired_genomes_come_back_exactly_once(self):
+    def test_retired_genomes_come_back_exactly_once_and_wait_their_turn(self):
+        self.conn.execute(
+            "INSERT INTO member (accession,organism,name,embl,protein_id,seen_at)"
+            " VALUES ('B','Other sp.','p','E2','P2','later')")
+        self.conn.commit()
         self.store.mark(self.conn, "A", "absent")
         self.assertEqual(self.store.requeue_absent(self.conn), 1)
         self.assertEqual(self.state()["state"], "queued")
+        # A is older, but it has been asked once already, so the genome
+        # nobody has tried goes first and the agent reads something new.
+        self.assertEqual([r["accession"] for r in self.store.next_queued(self.conn, 2)],
+                         ["B", "A"])
         self.store.mark(self.conn, "A", "absent")
         self.assertEqual(self.store.requeue_absent(self.conn), 0)
         self.assertEqual(self.state()["state"], "absent")

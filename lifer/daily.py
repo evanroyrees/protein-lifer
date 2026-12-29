@@ -45,8 +45,11 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
     started = time.monotonic()
     back = store.requeue_absent(conn)
     if back:
-        did.append(f"returned {back} genome(s) to the queue that a failed download "
-                   f"had retired as if the protein were not there")
+        did.append(f"put {back} genome(s) back in the queue to be judged again. They "
+                   f"were retired as 'absent' while the code could not tell a genome "
+                   f"with no record from a download that failed. Which each one was "
+                   f"is not recoverable, so they are all being asked again; most will "
+                   f"prove genuinely absent")
 
     queue = store.next_queued(conn, genomes)
     results = []

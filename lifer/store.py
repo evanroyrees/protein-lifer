@@ -118,17 +118,24 @@ def note_attempt(conn, accession, give_up_after=3):
 
 
 def requeue_absent(conn):
-    """Once: give back the members that a network failure retired by mistake.
+    """Once: re-examine the members retired while the code could not tell
+    a missing record from a failed download.
 
     `absent` used to mean both "this genome does not contain the protein"
-    and "the download failed", and only the first is a fact. Those marked
-    before the two were told apart are returned to the queue. A genome that
-    really has nothing fails again at once and costs almost nothing.
+    and "the download failed", and only the first is a fact. Which of the
+    two each one was is not recoverable, so they all go back and are
+    judged again. Most will prove genuinely absent; that is the expected
+    result, not a disappointment.
+
+    They go back with one attempt already against them, so they sort
+    behind genomes never tried. Otherwise a pile of them sits at the head
+    of the queue and the agent spends days re-deciding old questions
+    instead of reading anything new.
     """
     if bookmark(conn, "requeued_absent"):
         return 0
     changed = conn.execute(
-        "UPDATE member SET state='queued' WHERE state='absent'").rowcount
+        "UPDATE member SET state='queued', attempts=1 WHERE state='absent'").rowcount
     bookmark(conn, "requeued_absent", today())
     conn.commit()
     return changed
