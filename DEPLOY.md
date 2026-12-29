@@ -214,6 +214,30 @@ fly sprites logs -o "$ORG" -s "$SPRITE"
 
 ---
 
+## 5b. Seed the agent's memory, so day one is not blank
+
+Optional but worth it for a demo. A fresh Sprite starts with an empty
+database and its first journal entry reads "too early to say", which is
+honest and dull. If you already have a `lifer.sqlite` with genomes read in
+it, push it onto the Sprite's durable disk before the first automation
+runs:
+
+```sh
+fly sprites file push -o "$ORG" -s "$SPRITE" ./lifer.sqlite /data/lifer.sqlite
+fly sprites file push -o "$ORG" -s "$SPRITE" ./control.sqlite /data/control.sqlite
+```
+
+> UNVERIFIED: the argument order of `fly sprites file push` (local path then
+> remote path) is assumed; check `fly sprites file push --help` first.
+
+The database is not in the repository, because it is working data rather
+than code and it changes every day. Nothing breaks if you skip this: the
+agent will build the same picture again over its first few days, it will
+just say less on day one.
+
+Push it *before* registering the service or running the automation, so
+nothing is writing to the file while it is replaced.
+
 ## 6. Get the public URL
 
 URLs are private by default (org admins only). To publish the case file:
