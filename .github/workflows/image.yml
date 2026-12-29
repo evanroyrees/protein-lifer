@@ -1,0 +1,61 @@
+# Build the Sprite's image where a registry login already exists.
+#
+# Building on a laptop needs a container registry to push to, and that means
+# another credential on another machine. GitHub already has one: the token
+# this workflow is handed can write to the repository's own package registry,
+# so the image is built here and pulled from ghcr.io by Fly.
+#
+# The package starts private. Make it public once, under Packages on the
+# repository page, or Fly cannot pull it without credentials.
+
+name: image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lifer/**'
+      - 'web/**'
+      - 'Dockerfile'
+      - 'run_on_sprite.sh'
+      - '.github/workflows/image.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the parts that decide what the agent claims
+        run: python3 -m unittest discover -s tests -v
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Sprites refuse an untagged reference and refuse `latest`, so every
+      # image carries both a stable tag and the commit it was built from.
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:1
+            ghcr.io/${{ github.repository }}:${{ github.sha }}
+
+      - name: Say what to pull
+        run: |
+          echo "ghcr.io/${{ github.repository }}:1" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Make the package public under Packages on the repository page," >> "$GITHUB_STEP_SUMMARY"
+          echo "or Fly cannot pull it without credentials." >> "$GITHUB_STEP_SUMMARY"
