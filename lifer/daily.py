@@ -70,35 +70,8 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
     if len(results) < len(queue):
         did.append(f"ran out of reading time with {len(queue) - len(results)} genome(s) "
                    f"left; they stay queued for tomorrow")
-    read, failed, absent, retired = 0, 0, 0, 0
-    for row, (record, reason) in results:
-        if record is None:
-            if reason == "failed":
-                if store.note_attempt(conn, row["accession"]) >= 3:
-                    retired += 1
-                else:
-                    failed += 1
-            else:
-                store.mark(conn, row["accession"], "absent")
-                absent += 1
-            continue
-        record["organism"] = row["organism"]
-        record["lineage"] = json.loads(row["lineage"] or "[]")
-        store.save_neighbourhood(conn, row["accession"], record)
-        store.mark(conn, row["accession"], "read")
-        read += 1
-    did.append(f"read the gene neighbourhood in {read} more genomes")
-    # Say what could not be read. A day that quietly drops a genome lets the
-    # published denominator drift without the reader being told why.
-    if failed:
-        did.append(f"could not download {failed} genome(s) it asked for; they stay "
-                   f"queued and will be tried again, and are counted nowhere until "
-                   f"they are read")
-    if retired:
-        did.append(f"gave up on {retired} genome(s) after three failed downloads; "
-                   f"they will not be tried again")
-    if absent:
-        did.append(f"{absent} genome(s) had no usable record and were set aside")
+    counts = record_results(conn, results)
+    did.extend(reading_lines(counts))
 
     # Once a week, check the method still recovers a known answer. The agent
     # has no business publishing a claim from a method it has not tested.
@@ -178,6 +151,53 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
     store.write_journal(conn, entry, hypothesis, confidence, falsifier, did)
     return {"did": did, "hypothesis": hypothesis, "confidence": confidence,
             "falsifier": falsifier, "table": table, "genomes": len(records)}
+
+
+
+def record_results(conn, results):
+    """Store a day's reads and count what became of each genome.
+
+    Separated from run() so the counting can be tested without a network:
+    a day that miscounts its failures is a day the page misreports them.
+    """
+    counts = {"read": 0, "failed": 0, "absent": 0, "retired": 0}
+    for row, (record, reason) in results:
+        if record is None:
+            if reason == "failed":
+                if store.note_attempt(conn, row["accession"]) >= 3:
+                    counts["retired"] += 1
+                else:
+                    counts["failed"] += 1
+            else:
+                store.mark(conn, row["accession"], "absent")
+                counts["absent"] += 1
+            continue
+        record["organism"] = row["organism"]
+        record["lineage"] = json.loads(row["lineage"] or "[]")
+        store.save_neighbourhood(conn, row["accession"], record)
+        store.mark(conn, row["accession"], "read")
+        counts["read"] += 1
+    return counts
+
+
+def reading_lines(counts):
+    """The journal lines for a day's reading.
+
+    A day that drops a genome in silence lets the published denominator
+    move with no explanation, so every outcome gets a line.
+    """
+    lines = [f"read the gene neighbourhood in {counts['read']} more genomes"]
+    if counts["failed"]:
+        lines.append(f"could not download {counts['failed']} genome(s) it asked "
+                     f"for; they stay queued and will be tried again, and are "
+                     f"counted nowhere until they are read")
+    if counts["retired"]:
+        lines.append(f"gave up on {counts['retired']} genome(s) after three failed "
+                     f"downloads; they will not be tried again")
+    if counts["absent"]:
+        lines.append(f"{counts['absent']} genome(s) had no usable record and were "
+                     f"set aside")
+    return lines
 
 
 def read_one(row):

@@ -237,11 +237,51 @@ class TheJournalSaysWhatItCouldNotRead(unittest.TestCase):
             "SELECT state FROM member WHERE accession='P1'").fetchone()
         self.assertEqual(row["state"], "unreachable")
 
-    def test_journal_wording_matches_what_happens(self):
-        """A retired genome must not be described as one that will be retried."""
-        import inspect
+    def _row(self, acc):
+        return {"accession": acc, "organism": "Fakeus one", "lineage": "[]"}
+
+    def test_counts_each_outcome_from_a_real_days_results(self):
+        from lifer import daily, store
+        conn = self._conn()
+        for acc in ("P2", "P3", "P4", "P5"):
+            conn.execute(
+                "INSERT INTO member (accession,organism,name,embl,protein_id,"
+                "state,seen_at,lineage,attempts) VALUES "
+                f"('{acc}','Fakeus one','n','AB1','CAA1','queued','now','[]',0)")
+        # P1 has already failed twice, so today's failure is its last.
+        store.note_attempt(conn, "P1")
+        store.note_attempt(conn, "P1")
+        record = {"genome": "AB1", "anchor": "P4", "neighbours": [],
+                  "background": [], "source": "uniprot-coordinates"}
+        counts = daily.record_results(conn, [
+            (self._row("P1"), (None, "failed")),
+            (self._row("P2"), (None, "failed")),
+            (self._row("P5"), (None, "failed")),
+            (self._row("P3"), (None, "absent")),
+            (self._row("P4"), (record, "ok")),
+        ])
+        # Two ordinary failures against one retirement, so swapping the two
+        # branches changes the numbers and the test notices.
+        self.assertEqual(counts, {"read": 1, "failed": 2, "absent": 1,
+                                  "retired": 1})
+        state = dict(conn.execute(
+            "SELECT accession, state FROM member").fetchall())
+        self.assertEqual(state["P1"], "unreachable")
+        self.assertEqual(state["P2"], "queued")
+        self.assertEqual(state["P5"], "queued")
+        self.assertEqual(state["P3"], "absent")
+        self.assertEqual(state["P4"], "read")
+
+    def test_a_retired_genome_is_not_described_as_one_to_retry(self):
         from lifer import daily
-        src = inspect.getsource(daily)
-        self.assertIn("will not be tried again", src)
-        kept, gone = src.index("stay "), src.index("gave up on")
-        self.assertLess(kept, gone)
+        lines = daily.reading_lines(
+            {"read": 1, "failed": 0, "absent": 0, "retired": 2})
+        joined = " ".join(lines)
+        self.assertIn("will not be tried again", joined)
+        self.assertNotIn("will be tried again, and are counted", joined)
+
+    def test_a_silent_day_says_nothing_it_need_not(self):
+        from lifer import daily
+        lines = daily.reading_lines(
+            {"read": 3, "failed": 0, "absent": 0, "retired": 0})
+        self.assertEqual(len(lines), 1)
