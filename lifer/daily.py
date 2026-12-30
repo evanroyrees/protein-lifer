@@ -70,13 +70,15 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
     if len(results) < len(queue):
         did.append(f"ran out of reading time with {len(queue) - len(results)} genome(s) "
                    f"left; they stay queued for tomorrow")
-    read = 0
+    read, failed, absent = 0, 0, 0
     for row, (record, reason) in results:
         if record is None:
             if reason == "failed":
                 store.note_attempt(conn, row["accession"])
+                failed += 1
             else:
                 store.mark(conn, row["accession"], "absent")
+                absent += 1
             continue
         record["organism"] = row["organism"]
         record["lineage"] = json.loads(row["lineage"] or "[]")
@@ -84,6 +86,14 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
         store.mark(conn, row["accession"], "read")
         read += 1
     did.append(f"read the gene neighbourhood in {read} more genomes")
+    # Say what could not be read. A day that quietly drops a genome lets the
+    # published denominator drift without the reader being told why.
+    if failed:
+        did.append(f"could not download {failed} genome(s) it asked for; they stay "
+                   f"queued and will be tried again, and are counted nowhere until "
+                   f"they are read")
+    if absent:
+        did.append(f"{absent} genome(s) had no usable record and were set aside")
 
     # Once a week, check the method still recovers a known answer. The agent
     # has no business publishing a claim from a method it has not tested.
