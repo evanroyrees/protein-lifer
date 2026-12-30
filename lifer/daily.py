@@ -70,12 +70,14 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
     if len(results) < len(queue):
         did.append(f"ran out of reading time with {len(queue) - len(results)} genome(s) "
                    f"left; they stay queued for tomorrow")
-    read, failed, absent = 0, 0, 0
+    read, failed, absent, retired = 0, 0, 0, 0
     for row, (record, reason) in results:
         if record is None:
             if reason == "failed":
-                store.note_attempt(conn, row["accession"])
-                failed += 1
+                if store.note_attempt(conn, row["accession"]) >= 3:
+                    retired += 1
+                else:
+                    failed += 1
             else:
                 store.mark(conn, row["accession"], "absent")
                 absent += 1
@@ -92,6 +94,9 @@ def run(conn=None, genomes=GENOMES_PER_DAY):
         did.append(f"could not download {failed} genome(s) it asked for; they stay "
                    f"queued and will be tried again, and are counted nowhere until "
                    f"they are read")
+    if retired:
+        did.append(f"gave up on {retired} genome(s) after three failed downloads; "
+                   f"they will not be tried again")
     if absent:
         did.append(f"{absent} genome(s) had no usable record and were set aside")
 

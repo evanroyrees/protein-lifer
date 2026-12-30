@@ -124,8 +124,9 @@ def requeue_absent(conn):
     `absent` used to mean both "this genome does not contain the protein"
     and "the download failed", and only the first is a fact. Which of the
     two each one was is not recoverable, so they all go back and are
-    judged again. Most will prove genuinely absent; that is the expected
-    result, not a disappointment.
+    judged again. When this was run on the 44 retired by the old code, 21
+    were readable after all and 23 were genuinely absent, so the guess that
+    most would prove absent was wrong by about half.
 
     They go back with one attempt already against them, so they sort
     behind genomes never tried. Otherwise a pile of them sits at the head

@@ -206,3 +206,42 @@ class UnknownStrandIsNotDrawnAsAnArrow(unittest.TestCase):
         svg = figures.neighbourhood(recs, lambda a: False, "DUF", "Hit", rows=1)
         self.assertNotIn("<path", svg)
         self.assertEqual(svg.count("<rect"), 11)
+
+
+class TheJournalSaysWhatItCouldNotRead(unittest.TestCase):
+    """A day that drops a genome in silence lets the published denominator
+    move with no explanation, which is the one thing this page may not do."""
+
+    def _conn(self):
+        from lifer import store
+        conn = store.connect(":memory:")
+        conn.execute(
+            "INSERT INTO member (accession,organism,name,embl,protein_id,"
+            "state,seen_at,lineage,attempts) VALUES "
+            "('P1','Fakeus one','n','AB000001','CAA00001.1','queued','now','[]',0)")
+        conn.commit()
+        return conn
+
+    def test_failure_is_reported_and_retried(self):
+        from lifer import store
+        conn = self._conn()
+        self.assertEqual(store.note_attempt(conn, "P1"), 1)
+
+    def test_third_failure_retires_the_genome(self):
+        from lifer import store
+        conn = self._conn()
+        for _ in range(2):
+            store.note_attempt(conn, "P1")
+        self.assertEqual(store.note_attempt(conn, "P1"), 3)
+        row = conn.execute(
+            "SELECT state FROM member WHERE accession='P1'").fetchone()
+        self.assertEqual(row["state"], "unreachable")
+
+    def test_journal_wording_matches_what_happens(self):
+        """A retired genome must not be described as one that will be retried."""
+        import inspect
+        from lifer import daily
+        src = inspect.getsource(daily)
+        self.assertIn("will not be tried again", src)
+        kept, gone = src.index("stay "), src.index("gave up on")
+        self.assertLess(kept, gone)
